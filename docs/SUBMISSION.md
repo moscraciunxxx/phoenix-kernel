@@ -106,7 +106,7 @@ Region: AWS Lambda us-east-2; CockroachDB Cloud Basic cluster senior-furseal (GC
 If cold start: wait ~15s and refresh; or POST /api/tick after open.
 MCP: live if configured; else EXPLAIN stub — kernel invariants still real in MemoryStore/CRDB.
 Video: TBD — no public YouTube URL yet (storyboard: STORYBOARD.md, target 2:55)
-GitHub: TBD — public MIT remote not pushed at packaging time
+GitHub: https://github.com/moscraciunxxx/phoenix-kernel
 ```
 
 ---
@@ -132,7 +132,7 @@ CockroachDB, Distributed Vector Indexing, Managed MCP, Agent Skills, ccloud, AWS
 
 ## Links checklist before submit
 
-- [ ] Public GitHub repo (MIT) — create/push still required  
+- [x] Public GitHub repo (MIT) — https://github.com/moscraciunxxx/phoenix-kernel  
 - [x] Demo URL in required field — Lambda Function URL (verified 200, `/health` `store=crdb`)  
 - [x] Hot URL in Additional Info — same Function URL; no login  
 - [ ] Public YouTube &lt; 3 min — **TBD** (script ready in STORYBOARD.md)  
@@ -148,7 +148,7 @@ CockroachDB, Distributed Vector Indexing, Managed MCP, Agent Skills, ccloud, AWS
 | Hot URL | same as demo; no password |
 | Demo login | none (public Function URL) |
 | YouTube URL | **TBD** — not uploaded |
-| Public GitHub URL | **TBD** until `gh repo create` + push |
+| Public GitHub URL | https://github.com/moscraciunxxx/phoenix-kernel |
 
 Local fallback: `http://127.0.0.1:8787/` after [REPRODUCE.md](REPRODUCE.md). 
 

@@ -94,6 +94,8 @@ def _step(row: dict[str, Any]) -> Step:
 
 
 class CrdbStore:
+    """KernelStore on CockroachDB. Same claim/epoch/AS OF path as MemoryStore."""
+
     def __init__(self, dsn: str | None = None) -> None:
         self.dsn = dsn or os.environ["PHOENIX_DATABASE_URL"]
         self._conn = psycopg.connect(self.dsn, row_factory=dict_row, autocommit=True)
@@ -221,9 +223,6 @@ class CrdbStore:
             "UPDATE works SET owner_id = NULL, lease_expires_at = %s WHERE id = %s",
             (now, work_id),
         )
-        work = self.get_work(work_id)
-        if work:
-            self.add_episode(work.tenant_id, work.kind, work.id, f"killed {work_id}", now)
 
     def complete_step(
         self,
@@ -233,18 +232,19 @@ class CrdbStore:
         now: datetime | None = None,
     ) -> Step | None:
         now = now or utcnow()
-        self._exec(
+        n = self._exec(
             """
             UPDATE steps SET status = %s, output = %s
-            WHERE work_id = %s AND step_no = %s
+            WHERE work_id = %s AND step_no = %s AND status <> %s
             """,
-            (STEP_DONE, Json(output or {}), work_id, step_no),
+            (STEP_DONE, Json(output or {}), work_id, step_no, STEP_DONE),
         )
         # Stamp after the step commit so AS OF last_commit_ts can see it.
-        self._exec(
-            "UPDATE works SET last_commit_ts = clock_timestamp() WHERE id = %s",
-            (work_id,),
-        )
+        if n:
+            self._exec(
+                "UPDATE works SET last_commit_ts = clock_timestamp() WHERE id = %s",
+                (work_id,),
+            )
         rows = self.get_steps(work_id)
         return next((s for s in rows if s.step_no == step_no), None)
 
@@ -345,14 +345,23 @@ class CrdbStore:
         prior = self.get_work(work_id)
         if prior is None:
             return ClaimResult(ok=False, sqlstate=None)
-        held = (
-            prior.owner_id
-            and prior.owner_id != worker_id
+        if prior.state not in (WORK_OPEN, WORK_RUNNING):
+            return ClaimResult(ok=False, work=prior)
+        live = (
+            prior.owner_id is not None
             and prior.lease_expires_at is not None
             and prior.lease_expires_at > now
         )
-        if held:
+        if live and prior.owner_id != worker_id:
             return ClaimResult(ok=False, sqlstate=SQLSTATE_UNIQUE_VIOLATION, work=prior)
+        if live and prior.owner_id == worker_id:
+            self.heartbeat(work_id, worker_id, prior.epoch, now, lease_s)
+            return ClaimResult(
+                ok=True,
+                work=self.get_work(work_id) or prior,
+                resurrected=False,
+                as_of=[],
+            )
         resurrected = bool(prior.owner_id or prior.epoch or prior.last_commit_ts)
         until = now + timedelta(seconds=lease_s)
         try:
@@ -364,18 +373,41 @@ class CrdbStore:
                        state = %s,
                        lease_expires_at = %s
                  WHERE id = %s
+                   AND state IN (%s, %s)
                    AND (owner_id IS NULL OR owner_id = %s OR lease_expires_at IS NULL OR lease_expires_at <= %s)
              RETURNING *
                 """,
-                (worker_id, WORK_RUNNING, until, work_id, worker_id, now),
+                (
+                    worker_id,
+                    WORK_RUNNING,
+                    until,
+                    work_id,
+                    WORK_OPEN,
+                    WORK_RUNNING,
+                    worker_id,
+                    now,
+                ),
             )
         except psycopg.Error as exc:
             state = getattr(exc, "sqlstate", None) or ""
+            if state == "40001":
+                raise
             if state == SQLSTATE_UNIQUE_VIOLATION:
-                return ClaimResult(ok=False, sqlstate=SQLSTATE_UNIQUE_VIOLATION, work=self.get_work(work_id))
+                return ClaimResult(
+                    ok=False,
+                    sqlstate=SQLSTATE_UNIQUE_VIOLATION,
+                    work=self.get_work(work_id),
+                )
             raise
         if row is None:
-            return ClaimResult(ok=False, sqlstate=SQLSTATE_UNIQUE_VIOLATION, work=self.get_work(work_id))
+            current = self.get_work(work_id)
+            if current is not None and current.state not in (WORK_OPEN, WORK_RUNNING):
+                return ClaimResult(ok=False, work=current)
+            return ClaimResult(
+                ok=False,
+                sqlstate=SQLSTATE_UNIQUE_VIOLATION,
+                work=current,
+            )
         return self._load_claim(row, resurrected=resurrected)
 
     def heartbeat(
@@ -515,22 +547,27 @@ class CrdbStore:
         )
 
     def enqueue_outbox(self, item: OutboxItem) -> None:
-        self._exec(
-            """
-            INSERT INTO outbox (id, work_id, step_no, epoch, dest, payload, status)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (id) DO NOTHING
-            """,
-            (
-                item.id or str(uuid.uuid4()),
-                item.work_id,
-                item.step_no,
-                item.epoch,
-                item.dest,
-                Json(item.payload),
-                item.status,
-            ),
-        )
+        try:
+            self._exec(
+                """
+                INSERT INTO outbox (id, work_id, step_no, epoch, dest, payload, status)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (id) DO NOTHING
+                """,
+                (
+                    item.id or str(uuid.uuid4()),
+                    item.work_id,
+                    item.step_no,
+                    item.epoch,
+                    item.dest,
+                    Json(item.payload),
+                    item.status,
+                ),
+            )
+        except psycopg.Error as exc:
+            if getattr(exc, "sqlstate", None) == SQLSTATE_UNIQUE_VIOLATION:
+                return
+            raise
 
     def drain_outbox(self, limit: int = 10) -> list[OutboxItem]:
         rows = self._all(

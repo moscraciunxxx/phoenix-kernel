@@ -26,3 +26,8 @@ build/lambda/
 # Pipeline logs (repo-root path also listed in ../.gitignore)
 .quad-pipeline/logs/
 .quad-pipeline/logs
+
+# VoiceBank / screen-record artifacts (large; do not commit)
+demo/vo/*.wav
+demo/renders/
+demo/video/

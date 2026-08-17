@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from phoenix.memory_store import LEASE_S, MemoryStore
 from phoenix.models import (
     TENANT_DEMO,
     Act,
@@ -24,6 +23,9 @@ from phoenix.models import (
     utcnow,
 )
 from phoenix.outbox import Outbox
+from phoenix.store import KernelStore
+
+LEASE_S = 15
 
 
 @dataclass
@@ -37,7 +39,7 @@ class TickResult:
 
 
 class WorkerCycle:
-    def __init__(self, store: MemoryStore) -> None:
+    def __init__(self, store: KernelStore) -> None:
         self.store = store
         self.outbox = Outbox(store)
         self.last: TickResult | None = None
@@ -64,15 +66,7 @@ class WorkerCycle:
         episodes = self.store.retrieve_episodes(work.tenant_id, work.kind, query, k=3)
 
         if result.resurrected:
-            as_of = list(result.as_of or [])
-            if not as_of:
-                as_of = self.store.as_of_steps(work.id, work.last_commit_ts)
-            if not as_of:
-                as_of = [
-                    s
-                    for s in self.store.get_steps(work.id)
-                    if s.status == STEP_DONE
-                ]
+            as_of = _successor_as_of(self.store, work, result)
             if not result.as_of:
                 result.as_of = as_of
             done_nos = [s.step_no for s in as_of if s.status == STEP_DONE]
@@ -191,6 +185,20 @@ class WorkerCycle:
         if step.kind == "notify":
             return {"ok": True, "channel": "email"}
         return {"ok": True, "checked": list(work.payload.keys())}
+
+
+def _successor_as_of(store: KernelStore, work: Work, claim: ClaimResult) -> list[Step]:
+    """Reconstruct committed steps, then continue. Resurrection is not a restart.
+
+    MemoryStore: committed_at <= last_commit_ts.
+    CrdbStore: AS OF SYSTEM TIME last_commit_ts (inside store.as_of_steps).
+    """
+    as_of = list(claim.as_of or [])
+    if not as_of:
+        as_of = store.as_of_steps(work.id, work.last_commit_ts)
+    if not as_of:
+        as_of = [s for s in store.get_steps(work.id) if s.status == STEP_DONE]
+    return as_of
 
 
 def _query_text(work: Work) -> str:

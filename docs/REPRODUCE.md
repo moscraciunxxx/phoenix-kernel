@@ -4,6 +4,8 @@ Judges and reviewers: this path uses the in-process `MemoryStore`. It implements
 
 Product root: the `phoenix/` directory of this repository.
 
+Public source: <https://github.com/moscraciunxxx/phoenix-kernel>
+
 ## 0. Prerequisites
 
 - Python 3.11+ (`python3 --version`)

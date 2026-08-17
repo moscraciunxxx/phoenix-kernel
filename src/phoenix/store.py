@@ -1,10 +1,25 @@
-"""Store protocol — CONTRACT.md kernel surface. Do not add methods here."""
+"""Store protocol — CONTRACT.md kernel surface.
+
+``Store`` is the CONTRACT surface. Do not add methods to it.
+``KernelStore`` is the WorkerCycle binding: Store plus the helpers both
+MemoryStore and CrdbStore implement so one tick path serves both backends.
+"""
 
 from __future__ import annotations
 
-from typing import Protocol
+from datetime import datetime
+from typing import Any, Protocol
 
-from phoenix.models import Act, ClaimResult, EpisodeHit, OutboxItem, PlaybookHit, Step
+from phoenix.models import (
+    TENANT_DEMO,
+    Act,
+    ClaimResult,
+    EpisodeHit,
+    OutboxItem,
+    PlaybookHit,
+    Step,
+    Work,
+)
 
 
 class Store(Protocol):
@@ -29,3 +44,43 @@ class Store(Protocol):
     def mark_outbox_sent(self, id: str) -> None: ...
 
     def reject_stale_act(self, work_id: str, epoch: int) -> bool: ...  # True if rejected
+
+
+class KernelStore(Store, Protocol):
+    """Store + helpers WorkerCycle actually calls. MemoryStore and CrdbStore both match."""
+
+    def create_work(
+        self,
+        kind: str,
+        payload: dict[str, Any],
+        tenant_id: str = TENANT_DEMO,
+        work_id: str | None = None,
+        now: datetime | None = None,
+    ) -> Work: ...
+
+    def get_work(self, work_id: str) -> Work | None: ...
+
+    def list_works(self) -> list[Work]: ...
+
+    def get_steps(self, work_id: str) -> list[Step]: ...
+
+    def complete_step(
+        self,
+        work_id: str,
+        step_no: int,
+        output: dict[str, Any] | None,
+        now: datetime | None = None,
+    ) -> Step | None: ...
+
+    def set_state(self, work_id: str, state: str) -> None: ...
+
+    def kill(self, work_id: str, now: datetime | None = None) -> None: ...
+
+    def add_episode(
+        self,
+        tenant_id: str,
+        kind: str,
+        work_id: str | None,
+        text: str,
+        died_at: datetime | None = None,
+    ) -> None: ...

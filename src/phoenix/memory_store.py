@@ -122,7 +122,7 @@ def _act_hash(act: Act) -> str:
 
 
 class MemoryStore:
-    """Thread-safe Store. One lock. Simulates unique_violation as 23505."""
+    """Thread-safe KernelStore. One lock. Simulates unique_violation as 23505."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
