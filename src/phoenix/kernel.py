@@ -1,0 +1,205 @@
+"""Worker cycle: claim → retrieve → one step → act → heartbeat. Kill / double-claim."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from phoenix.memory_store import LEASE_S, MemoryStore
+from phoenix.models import (
+    TENANT_DEMO,
+    Act,
+    ClaimResult,
+    EpisodeHit,
+    OutboxItem,
+    PlaybookHit,
+    REFUND_STEPS,
+    STEP_DONE,
+    Step,
+    WORK_DONE,
+    Work,
+    utcnow,
+)
+from phoenix.outbox import Outbox
+
+
+@dataclass
+class TickResult:
+    work: Work | None = None
+    claim: ClaimResult | None = None
+    step: Step | None = None
+    playbooks: list[PlaybookHit] = field(default_factory=list)
+    episodes: list[EpisodeHit] = field(default_factory=list)
+    resurrected: bool = False
+
+
+class WorkerCycle:
+    def __init__(self, store: MemoryStore) -> None:
+        self.store = store
+        self.outbox = Outbox(store)
+        self.last: TickResult | None = None
+
+    def create_work(
+        self,
+        kind: str,
+        payload: dict[str, Any],
+        tenant_id: str = TENANT_DEMO,
+    ) -> Work:
+        return self.store.create_work(kind, payload, tenant_id=tenant_id)
+
+    def tick(self, worker_id: str, now: datetime | None = None) -> TickResult:
+        now = now or utcnow()
+        result = self._acquire(worker_id, now)
+        if result is None or not result.ok or result.work is None:
+            tick = TickResult(claim=result)
+            self.last = tick
+            return tick
+
+        work = result.work
+        query = _query_text(work)
+        playbooks = self.store.retrieve_playbooks(work.tenant_id, work.kind, query, k=3)
+        episodes = self.store.retrieve_episodes(work.tenant_id, work.kind, query, k=3)
+
+        if result.resurrected:
+            as_of = list(result.as_of or [])
+            if not as_of:
+                as_of = self.store.as_of_steps(work.id, work.last_commit_ts)
+            if not as_of:
+                as_of = [
+                    s
+                    for s in self.store.get_steps(work.id)
+                    if s.status == STEP_DONE
+                ]
+            if not result.as_of:
+                result.as_of = as_of
+            done_nos = [s.step_no for s in as_of if s.status == STEP_DONE]
+            next_no = (max(done_nos) + 1) if done_nos else 0
+        else:
+            next_no = _first_pending(self.store.get_steps(work.id))
+
+        steps = {s.step_no: s for s in self.store.get_steps(work.id)}
+        step = steps.get(next_no)
+        if step is None:
+            self.store.set_state(work.id, WORK_DONE)
+            self.store.heartbeat(work.id, worker_id, work.epoch, now, LEASE_S)
+            tick = TickResult(
+                work=self.store.get_work(work.id),
+                claim=result,
+                playbooks=playbooks,
+                episodes=episodes,
+                resurrected=result.resurrected,
+            )
+            self.last = tick
+            return tick
+
+        output = self._execute_step(work, step, playbooks)
+        committed = self.store.complete_step(work.id, step.step_no, output, now)
+        act = Act(
+            work_id=work.id,
+            epoch=work.epoch,
+            step_no=step.step_no,
+            worker_id=worker_id,
+            body={
+                "step": step.kind,
+                "output": output,
+                "playbook_ids": [h.id for h in playbooks],
+            },
+            created_at=now,
+        )
+        if not self.store.reject_stale_act(work.id, work.epoch):
+            self.store.append_act(act)
+        self.store.heartbeat(work.id, worker_id, work.epoch, now, LEASE_S)
+
+        remaining = [
+            s for s in self.store.get_steps(work.id) if s.status != STEP_DONE and s.status != "skipped"
+        ]
+        if not remaining:
+            self.store.set_state(work.id, WORK_DONE)
+            self.store.add_episode(
+                tenant_id=work.tenant_id,
+                kind=work.kind,
+                work_id=work.id,
+                text=_query_text(work) + " completed",
+            )
+
+        tick = TickResult(
+            work=self.store.get_work(work.id),
+            claim=result,
+            step=committed,
+            playbooks=playbooks,
+            episodes=episodes,
+            resurrected=result.resurrected,
+        )
+        self.last = tick
+        return tick
+
+    def kill(self, work_id: str, now: datetime | None = None) -> None:
+        self.store.kill(work_id, now or utcnow())
+
+    def double_claim(
+        self,
+        work_id: str,
+        worker_a: str = "worker_a",
+        worker_b: str = "worker_b",
+        now: datetime | None = None,
+    ) -> tuple[ClaimResult, ClaimResult]:
+        now = now or utcnow()
+        a = self.store.claim(work_id, worker_a, now)
+        b = self.store.claim(work_id, worker_b, now)
+        return a, b
+
+    def _acquire(self, worker_id: str, now: datetime) -> ClaimResult | None:
+        stolen = [r for r in self.store.steal_expired(worker_id, now, LEASE_S) if r.ok]
+        if stolen:
+            return stolen[0]
+        open_work = self._next_claimable()
+        if open_work is None:
+            return None
+        return self.store.claim(open_work.id, worker_id, now, LEASE_S)
+
+    def _next_claimable(self) -> Work | None:
+        for work in self.store.list_works():
+            if work.state not in ("open", "running"):
+                continue
+            if work.owner_id is None:
+                return work
+        return None
+
+    def _execute_step(
+        self, work: Work, step: Step, playbooks: list[PlaybookHit]
+    ) -> dict[str, Any]:
+        if step.kind == "refund":
+            item_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"phoenix:outbox:{work.id}:{step.step_no}"))
+            self.store.enqueue_outbox(
+                OutboxItem(
+                    id=item_id,
+                    work_id=work.id,
+                    step_no=step.step_no,
+                    epoch=work.epoch,
+                    dest="ledger",
+                    payload={
+                        "action": "refund",
+                        "work_id": work.id,
+                        **dict(work.payload),
+                    },
+                )
+            )
+            return {"ok": True, "dest": "ledger", "outbox_id": item_id, "playbooks": len(playbooks)}
+        if step.kind == "notify":
+            return {"ok": True, "channel": "email"}
+        return {"ok": True, "checked": list(work.payload.keys())}
+
+
+def _query_text(work: Work) -> str:
+    extra = json.dumps(work.payload, sort_keys=True, default=str)
+    return f"{work.kind} {extra}"
+
+
+def _first_pending(steps: list[Step]) -> int:
+    pending = [s.step_no for s in steps if s.status != STEP_DONE and s.status != "skipped"]
+    if pending:
+        return min(pending)
+    return len(REFUND_STEPS)

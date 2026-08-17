@@ -1,0 +1,96 @@
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from phoenix.api import create_app, reset_state
+from phoenix.kernel import WorkerCycle
+from phoenix.worker import DemoRuntime
+
+
+def test_demo_runtime_uses_kernel_cycle():
+    reset_state()
+    rt = DemoRuntime()
+    assert isinstance(rt.cycle, WorkerCycle)
+    assert type(rt.cycle).__module__ == "phoenix.kernel"
+
+
+def test_spawn_tick_kill_continue_and_23505():
+    reset_state()
+    client = TestClient(create_app())
+    assert client.get("/health").json()["ok"] is True
+
+    spawned = client.post("/api/work", json={"kind": "refund", "payload": {}}).json()
+    assert spawned["ok"] is True
+    work_id = spawned["work"]["id"]
+
+    t1 = client.post("/api/tick").json()
+    assert t1["ok"] is True
+    assert t1.get("resurrected") is False
+    step1 = t1.get("step") or {}
+    assert step1.get("step_no") == 0
+    assert step1.get("kind") == "validate"
+    retrieve = t1.get("retrieve") or {}
+    assert retrieve.get("playbooks")
+    assert retrieve.get("prefix", {}).get("kind") == "refund"
+
+    killed = client.post(f"/api/kill/{work_id}").json()
+    assert killed["killed"] is True
+
+    t2 = client.post("/api/tick").json()
+    assert t2["ok"] is True
+    assert t2.get("resurrected") is True
+    step2 = t2.get("step") or {}
+    assert step2.get("step_no") != 0
+    assert step2.get("step_no") == 1
+    assert step2.get("kind") == "refund"
+    claimed = t2.get("claimed") or {}
+    assert int(claimed.get("epoch") or 0) >= 2
+
+    race = client.post(f"/api/double-claim/{work_id}").json()
+    states = [str(s) for s in (race.get("sqlstates") or []) if s]
+    assert any(c.get("ok") for c in race.get("claims") or [])
+    assert "23505" in states
+    assert "40001" not in states
+
+    expl = client.post("/api/explain").json()
+    assert expl.get("ok") is True
+    blob = str(expl).lower()
+    assert "backup create" not in blob or "does not exist" in blob
+    assert expl.get("ccloud") is not None
+    assert "create" not in str(expl.get("ccloud", {})).lower() or "not used" in str(expl.get("ccloud", {})).lower() or "list" in str(expl.get("ccloud", {})).lower()
+
+
+def test_static_ui_has_as_of_and_no_node_globals():
+    reset_state()
+    client = TestClient(create_app())
+    html = client.get("/").text
+    js = client.get("/app.js").text
+    css = client.get("/styles.css").text
+    assert "PHOENIX — Kill the agent. The work does not die." in html
+    for label in ("SPAWN WORK", "TICK", "KILL", "DOUBLE CLAIM", "EXPLAIN"):
+        assert label in html
+    assert "AS OF" in html
+    assert "SQLSTATE 23505 unique_violation" in html
+    assert 'id="overlay23505"' in html
+    assert "<textarea" not in html.lower()
+    assert "contenteditable" not in html.lower()
+    assert "phoenixSpawn" in js
+    assert "phoenixTick" in js
+    assert "phoenixKill" in js
+    assert "phoenixRace" in js
+    assert "phoenixExplain" in js
+    assert "SQLSTATE 23505 unique_violation" in js
+    assert "require(" not in js
+    assert "module.exports" not in js
+    assert "process.env" not in js
+    assert len(css) > 40
+    web = Path(__file__).resolve().parents[1] / "web"
+    assert (web / "index.html").is_file()
+    assert (web / "app.js").is_file()
+    assert (web / "styles.css").is_file()
+
+    snap = client.get("/api/snapshot").json()
+    assert "works" in snap
+    assert "last_as_of" in snap
+    assert "last_retrieve" in snap
+    assert "last_explain" in snap

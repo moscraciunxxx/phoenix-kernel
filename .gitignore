@@ -1,0 +1,28 @@
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+.local/
+.env
+.env.*
+!.env.example
+.DS_Store
+.superpowers/
+.aws-lambda/
+
+# AWS / Cockroach access-key dumps (never commit)
+*accessKeys.csv
+*accessKeys*.csv
+phoenix-deploy_accessKeys.csv
+*.pem
+
+# Vendored Lambda site-packages are huge
+build/
+build/lambda/
+*.zip
+
+# Pipeline logs (repo-root path also listed in ../.gitignore)
+.quad-pipeline/logs/
+.quad-pipeline/logs

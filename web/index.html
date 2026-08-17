@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PHOENIX — Kill the agent. The work does not die.</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="stars" aria-hidden="true"></div>
+
+  <header class="top">
+    <div class="brand">
+      <p class="eyebrow">RESEARCH KERNEL · COCKROACHDB × AWS</p>
+      <h1>PHOENIX — Kill the agent. The work does not die.</h1>
+      <p class="tag">Workers are cattle. The work is a row. Continuity is a CockroachDB transaction.</p>
+    </div>
+    <div class="chips">
+      <span class="chip">CRDB VECTOR INDEX</span>
+      <span class="chip">Managed MCP</span>
+      <span class="chip">ccloud backup list</span>
+      <span class="chip">AWS Lambda / S3</span>
+      <span class="chip dim" id="modeChip">…</span>
+    </div>
+  </header>
+
+  <nav class="phases" aria-label="Demo beats">
+    <span data-phase="store">STORE</span>
+    <span class="arrow" aria-hidden="true">→</span>
+    <span data-phase="retrieve">RETRIEVE</span>
+    <span class="arrow" aria-hidden="true">→</span>
+    <span data-phase="act">ACT</span>
+    <span class="arrow" aria-hidden="true">→</span>
+    <span data-phase="kill">KILL</span>
+    <span class="arrow" aria-hidden="true">→</span>
+    <span data-phase="asof">AS OF</span>
+    <span class="arrow" aria-hidden="true">→</span>
+    <span data-phase="race">23505</span>
+    <span class="arrow" aria-hidden="true">→</span>
+    <span data-phase="explain">EXPLAIN</span>
+  </nav>
+
+  <section class="controls" aria-label="Demo controls">
+    <button id="btnSpawn" type="button">
+      SPAWN WORK
+      <small>POST /api/work · STORE</small>
+    </button>
+    <button id="btnTick" type="button">
+      TICK
+      <small>POST /api/tick · RETRIEVE + ACT</small>
+    </button>
+    <button id="btnKill" type="button">
+      KILL
+      <small>POST /api/kill/{id}</small>
+    </button>
+    <button id="btnRace" type="button">
+      DOUBLE CLAIM
+      <small>POST /api/double-claim/{id}</small>
+    </button>
+    <button id="btnExplain" type="button">
+      EXPLAIN
+      <small>POST /api/explain · MCP</small>
+    </button>
+  </section>
+
+  <div id="banner" class="banner hidden" role="status"></div>
+
+  <section class="hud" aria-label="Selected work telemetry">
+    <div class="meter">
+      <span class="k">EPOCH</span>
+      <span class="v" id="hudEpoch">—</span>
+    </div>
+    <div class="meter">
+      <span class="k">OWNER</span>
+      <span class="v" id="hudOwner">—</span>
+    </div>
+    <div class="meter">
+      <span class="k">LEASE</span>
+      <span class="v" id="hudLease">—</span>
+    </div>
+    <div class="meter">
+      <span class="k">STATE</span>
+      <span class="v" id="hudState">—</span>
+    </div>
+    <div class="meter wide">
+      <span class="k">LAST COMMIT TS</span>
+      <span class="v mono-v" id="hudCommit">—</span>
+    </div>
+  </section>
+
+  <main class="grid">
+    <section class="panel span2">
+      <h2>Work board <span class="hint">one row = durable work · not a chat session</span></h2>
+      <table>
+        <thead>
+          <tr>
+            <th></th>
+            <th>work</th>
+            <th>kind</th>
+            <th>state</th>
+            <th>owner</th>
+            <th>epoch</th>
+            <th>lease</th>
+            <th>next act</th>
+          </tr>
+        </thead>
+        <tbody id="worksBody">
+          <tr><td colspan="8" class="empty">Core empty. SPAWN WORK to STORE a refund row.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>RETRIEVE · playbooks vector <span class="hint">tenant_id + kind prefix · C-SPANN</span></h2>
+      <div id="playbookPane" class="cards">Tick after spawn. Hits appear here.</div>
+    </section>
+
+    <section class="panel">
+      <h2>RETRIEVE · episodes vector <span class="hint">second index · same prefix rule</span></h2>
+      <div id="episodePane" class="cards">Outcome memory for this tenant + kind.</div>
+    </section>
+
+    <section class="panel">
+      <h2>AS OF SYSTEM TIME <span class="hint">successor reconstructs last_commit_ts</span></h2>
+      <div id="asOfPane" class="cards">KILL, then TICK. Successor continues — no restart.</div>
+    </section>
+
+    <section class="panel">
+      <h2>MCP EXPLAIN <span class="hint">Auditor skill · runtime, not Cursor</span></h2>
+      <pre id="explainPane" class="mono">EXPLAIN — Managed MCP explain_query + skill triaging-live-sql-activity.</pre>
+    </section>
+
+    <section class="panel span2">
+      <h2>Kernel log <span class="hint">STORE / RETRIEVE / ACT / KILL — not a transcript</span></h2>
+      <pre id="logPane" class="mono log">SPAWN WORK → TICK → KILL → TICK → DOUBLE CLAIM → EXPLAIN.</pre>
+    </section>
+  </main>
+
+  <p class="foot">RESEARCH KERNEL SHIPS · VISION (changefeeds / multi-region / shadow replay) — NOT SHIPPED</p>
+
+  <div id="overlay23505" class="overlay hidden" role="alertdialog" aria-modal="true" aria-labelledby="overlayTitle">
+    <div class="overlay-card">
+      <p class="overlay-kicker">ONE LIVE OWNER · NOT 40001</p>
+      <h2 id="overlayTitle">SQLSTATE 23505 unique_violation</h2>
+      <p class="overlay-sub">Two claimers. The loser is a unique_violation. The database enforces the soul.</p>
+      <pre id="overlayDetail" class="mono overlay-detail"></pre>
+      <button id="btnDismiss23505" type="button">DISMISS</button>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
