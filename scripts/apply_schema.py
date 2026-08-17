@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply schema/001_init.sql + 002_seed.sql to PHOENIX_DATABASE_URL."""
+"""Apply schema/001_init.sql + 002_seed.sql + 003_live_owners.sql to PHOENIX_DATABASE_URL."""
 
 from __future__ import annotations
 
@@ -47,7 +47,11 @@ def main() -> int:
     if not dsn:
         print("PHOENIX_DATABASE_URL is empty. Paste the Cloud Console connection string into .env", file=sys.stderr)
         return 2
-    files = [ROOT / "schema" / "001_init.sql", ROOT / "schema" / "002_seed.sql"]
+    files = [
+        ROOT / "schema" / "001_init.sql",
+        ROOT / "schema" / "002_seed.sql",
+        ROOT / "schema" / "003_live_owners.sql",
+    ]
     with psycopg.connect(dsn, autocommit=True) as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT version()")

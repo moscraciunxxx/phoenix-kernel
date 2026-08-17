@@ -123,3 +123,4 @@ class ClaimResult:
     work: Work | None = None
     resurrected: bool = False
     as_of: list[Step] = field(default_factory=list)
+    as_of_source: str | None = None  # "as_of" | "fallback" | None

@@ -101,10 +101,10 @@ Confirmed open in Safari as **PHOENIX Continuity Core**. No password gate.
 ### 6. Public code repository (MIT / Apache 2.0 visible on the repo)
 
 ```
-[BLOCKED — no public phoenix repo under moscraciunxxx as of this read. Local tree is not a git remote. Do not paste a 404.]
+https://github.com/moscraciunxxx/phoenix-kernel
 ```
 
-LICENSE in-tree is MIT (Vitalie Cervinschi, 2026). After push: put the real `https://github.com/moscraciunxxx/<repo>` here and make the license visible in About.
+Public MIT (`licenseInfo.key=mit` on GitHub About). LICENSE in-tree is MIT (Vitalie Cervinschi, 2026).
 
 ### 7. Built With (tags)
 

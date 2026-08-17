@@ -46,10 +46,17 @@ CREATE TABLE IF NOT EXISTS works (
 
 -- At most one live owner per work item.
 -- Concurrent claim unique race loser: SQLSTATE 23505 (unique_violation), never 40001.
--- Preferred partial unique. If CRDB rejects UNIQUE on PK id, fall back to
--- UNIQUE (id, owner_id) WHERE owner_id IS NOT NULL.
+-- UNIQUE (works.id) WHERE owner_id IS NOT NULL cannot fire on UPDATE of the same PK.
+-- Real unique INSERT race lives in live_owners (work_id PRIMARY KEY).
 CREATE UNIQUE INDEX IF NOT EXISTS works_one_live_owner
     ON works (id) WHERE owner_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS live_owners (
+    work_id UUID PRIMARY KEY REFERENCES works (id) ON DELETE CASCADE,
+    worker_id STRING NOT NULL,
+    epoch INT NOT NULL DEFAULT 0,
+    claimed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- Steps are idempotent: UNIQUE (work_id, step_no).
 -- Successor reads this table AS OF SYSTEM TIME works.last_commit_ts.

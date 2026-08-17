@@ -146,21 +146,27 @@ class WorkerCycle:
         return a, b
 
     def _acquire(self, worker_id: str, now: datetime) -> ClaimResult | None:
+        # Prefer brand-new open work so SPAWN → TICK is not stolen by a dirty
+        # cluster of expired leases. Steal only when nothing is unowned.
+        open_work = self._next_claimable()
+        if open_work is not None:
+            return self.store.claim(open_work.id, worker_id, now, LEASE_S)
         stolen = [r for r in self.store.steal_expired(worker_id, now, LEASE_S) if r.ok]
         if stolen:
             return stolen[0]
-        open_work = self._next_claimable()
-        if open_work is None:
-            return None
-        return self.store.claim(open_work.id, worker_id, now, LEASE_S)
+        return None
 
     def _next_claimable(self) -> Work | None:
+        candidates: list[Work] = []
         for work in self.store.list_works():
             if work.state not in ("open", "running"):
                 continue
             if work.owner_id is None:
-                return work
-        return None
+                candidates.append(work)
+        if not candidates:
+            return None
+        candidates.sort(key=lambda w: w.created_at, reverse=True)
+        return candidates[0]
 
     def _execute_step(
         self, work: Work, step: Step, playbooks: list[PlaybookHit]
@@ -194,10 +200,14 @@ def _successor_as_of(store: KernelStore, work: Work, claim: ClaimResult) -> list
     CrdbStore: AS OF SYSTEM TIME last_commit_ts (inside store.as_of_steps).
     """
     as_of = list(claim.as_of or [])
+    source = claim.as_of_source
     if not as_of:
         as_of = store.as_of_steps(work.id, work.last_commit_ts)
+        source = getattr(store, "last_as_of_source", None) or "as_of"
     if not as_of:
         as_of = [s for s in store.get_steps(work.id) if s.status == STEP_DONE]
+        source = "fallback"
+    claim.as_of_source = source
     return as_of
 
 

@@ -91,6 +91,7 @@ def test_required_kernel_tables_exist() -> None:
         "playbooks",
         "episodes",
         "outbox",
+        "live_owners",
     }
 
 

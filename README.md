@@ -75,7 +75,7 @@ The Auditor loads a skill such as `triaging-live-sql-activity` or `cockroachdb-s
 |---|---|
 | **Lambda** (Function URLs) | Worker tick, Reaper tick, Auditor (MCP + Skills + ccloud list) |
 | **S3** | Static UI / artifact hosting for the public demo |
-| **EventBridge** | ~10s schedule → tick Lambdas |
+| **EventBridge** | **VISION — not shipped.** Local / Lambda use `POST /api/tick`. |
 
 Embeddings run **in-process** (deterministic hash or MiniLM). **No Bedrock.**
 
@@ -108,9 +108,9 @@ uvicorn phoenix.api:app --host 127.0.0.1 --port 8787
 # equivalent entrypoint: phoenix
 ```
 
-Open `http://127.0.0.1:8787/`. Demo beat: SPAWN → TICK → KILL → TICK → DOUBLE CLAIM → EXPLAIN (UI: IGNITE MISSION → NEW SLEEVE / HEARTBEAT → BURN SLEEVE → heartbeat again → TWO SOULS → AUDIT CORE). Step-by-step curl: [docs/REPRODUCE.md](docs/REPRODUCE.md).
+Open `http://127.0.0.1:8787/`. Demo beat: **SPAWN WORK → TICK → KILL → TICK → DOUBLE CLAIM → EXPLAIN**. Step-by-step curl: [docs/REPRODUCE.md](docs/REPRODUCE.md).
 
-With a CockroachDB Cloud Basic cluster (AWS region):
+With a CockroachDB Cloud Basic cluster (memory may be GCP; compute is AWS Lambda):
 
 ```bash
 export PHOENIX_DATABASE_URL='postgresql://...@....cockroachlabs.cloud:26257/defaultdb?sslmode=verify-full'
@@ -149,7 +149,7 @@ export PHOENIX_DATABASE_URL='postgresql://...@....cockroachlabs.cloud:26257/defa
 | MCP offline | Stub EXPLAIN so demos still run; live MCP needs token + cluster id |
 | Basic cluster | Free-tier / Basic Cloud—no multi-region ship, no enterprise-only features assumed |
 | Embeddings | In-process; not Bedrock |
-| Scheduler | EventBridge 10s (or local `/api/tick`); not changefeeds |
+| Scheduler | Local / Function URL `POST /api/tick`. EventBridge 10s is VISION, not shipped. |
 
 ---
 
@@ -157,7 +157,7 @@ export PHOENIX_DATABASE_URL='postgresql://...@....cockroachlabs.cloud:26257/defa
 
 > **VISION — not shipped.** Labeled so judges can separate the Research kernel from the longer arc.
 
-The Research slice proves the kernel: durable work, dual vector memory, lease/epoch fencing, `AS OF` resurrection, outbox side-effects, Auditor via Managed MCP + Skills, managed backup **list**, AWS Lambda + S3 + EventBridge.
+The Research slice proves the kernel: durable work, dual vector memory, lease/epoch fencing, `AS OF` resurrection, outbox side-effects, Auditor via Managed MCP + Skills, managed backup **list**, AWS Lambda Function URL. S3/EventBridge are VISION unless deployed.
 
 A Full OS built on the same kernel would treat:
 

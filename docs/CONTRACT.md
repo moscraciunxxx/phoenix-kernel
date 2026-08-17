@@ -47,6 +47,7 @@ class ClaimResult:
     work: Work | None
     resurrected: bool
     as_of: list[Step]
+    as_of_source: str | None  # "as_of" | "fallback"
 ```
 
 `MemoryStore` implements `Store` for local demo + tests (simulate 23505).

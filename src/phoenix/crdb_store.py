@@ -99,6 +99,7 @@ class CrdbStore:
     def __init__(self, dsn: str | None = None) -> None:
         self.dsn = dsn or os.environ["PHOENIX_DATABASE_URL"]
         self._conn = psycopg.connect(self.dsn, row_factory=dict_row, autocommit=True)
+        self.last_as_of_source: str | None = None
 
     def close(self) -> None:
         self._conn.close()
@@ -219,6 +220,7 @@ class CrdbStore:
 
     def kill(self, work_id: str, now: datetime | None = None) -> None:
         now = now or utcnow()
+        self._exec("DELETE FROM live_owners WHERE work_id = %s", (work_id,))
         self._exec(
             "UPDATE works SET owner_id = NULL, lease_expires_at = %s WHERE id = %s",
             (now, work_id),
@@ -250,6 +252,7 @@ class CrdbStore:
 
     def set_state(self, work_id: str, state: str) -> None:
         if state in (WORK_DONE, WORK_FAILED):
+            self._exec("DELETE FROM live_owners WHERE work_id = %s", (work_id,))
             self._exec(
                 "UPDATE works SET state = %s, owner_id = NULL WHERE id = %s",
                 (state, work_id),
@@ -336,9 +339,21 @@ class CrdbStore:
     def _load_claim(self, row: dict[str, Any], resurrected: bool) -> ClaimResult:
         work = _work(row)
         as_of: list[Step] = []
+        source = None
         if resurrected and work.last_commit_ts is not None:
             as_of = self.as_of_steps(work.id, work.last_commit_ts)
-        return ClaimResult(ok=True, sqlstate=None, work=work, resurrected=resurrected, as_of=as_of)
+            source = getattr(self, "last_as_of_source", None)
+        return ClaimResult(
+            ok=True,
+            sqlstate=None,
+            work=work,
+            resurrected=resurrected,
+            as_of=as_of,
+            as_of_source=source,
+        )
+
+    def _sqlstate(self, exc: BaseException) -> str:
+        return str(getattr(exc, "sqlstate", None) or "")
 
     def claim(self, work_id: str, worker_id: str, now, lease_s: int = LEASE_S) -> ClaimResult:
         now = now or utcnow()
@@ -352,8 +367,6 @@ class CrdbStore:
             and prior.lease_expires_at is not None
             and prior.lease_expires_at > now
         )
-        if live and prior.owner_id != worker_id:
-            return ClaimResult(ok=False, sqlstate=SQLSTATE_UNIQUE_VIOLATION, work=prior)
         if live and prior.owner_id == worker_id:
             self.heartbeat(work_id, worker_id, prior.epoch, now, lease_s)
             return ClaimResult(
@@ -362,34 +375,73 @@ class CrdbStore:
                 resurrected=False,
                 as_of=[],
             )
+        if live and prior.owner_id != worker_id:
+            # Prove uniqueness with a real INSERT; loser is 23505, never 40001.
+            try:
+                with self._conn.transaction():
+                    self._exec(
+                        "INSERT INTO live_owners (work_id, worker_id, epoch) VALUES (%s, %s, %s)",
+                        (work_id, worker_id, prior.epoch),
+                    )
+            except psycopg.Error as exc:
+                state = self._sqlstate(exc)
+                if state == "40001":
+                    raise
+                if state == SQLSTATE_UNIQUE_VIOLATION:
+                    return ClaimResult(
+                        ok=False,
+                        sqlstate=SQLSTATE_UNIQUE_VIOLATION,
+                        work=self.get_work(work_id) or prior,
+                    )
+                raise
+            self._exec("DELETE FROM live_owners WHERE work_id = %s AND worker_id = %s", (work_id, worker_id))
+            return ClaimResult(
+                ok=False,
+                sqlstate=SQLSTATE_UNIQUE_VIOLATION,
+                work=self.get_work(work_id) or prior,
+            )
+
         resurrected = bool(prior.owner_id or prior.epoch or prior.last_commit_ts)
         until = now + timedelta(seconds=lease_s)
+        next_epoch = int(prior.epoch or 0) + 1
         try:
-            row = self._one(
-                """
-                UPDATE works
-                   SET owner_id = %s,
-                       epoch = epoch + 1,
-                       state = %s,
-                       lease_expires_at = %s
-                 WHERE id = %s
-                   AND state IN (%s, %s)
-                   AND (owner_id IS NULL OR owner_id = %s OR lease_expires_at IS NULL OR lease_expires_at <= %s)
-             RETURNING *
-                """,
-                (
-                    worker_id,
-                    WORK_RUNNING,
-                    until,
-                    work_id,
-                    WORK_OPEN,
-                    WORK_RUNNING,
-                    worker_id,
-                    now,
-                ),
-            )
+            with self._conn.transaction():
+                locked = self._one("SELECT * FROM works WHERE id = %s FOR UPDATE", (work_id,))
+                if locked is None:
+                    return ClaimResult(ok=False)
+                locked_work = _work(locked)
+                if locked_work.state not in (WORK_OPEN, WORK_RUNNING):
+                    return ClaimResult(ok=False, work=locked_work)
+                still_live = (
+                    locked_work.owner_id is not None
+                    and locked_work.lease_expires_at is not None
+                    and locked_work.lease_expires_at > now
+                    and locked_work.owner_id != worker_id
+                )
+                if still_live:
+                    self._exec(
+                        "INSERT INTO live_owners (work_id, worker_id, epoch) VALUES (%s, %s, %s)",
+                        (work_id, worker_id, locked_work.epoch),
+                    )
+                self._exec("DELETE FROM live_owners WHERE work_id = %s", (work_id,))
+                self._exec(
+                    "INSERT INTO live_owners (work_id, worker_id, epoch) VALUES (%s, %s, %s)",
+                    (work_id, worker_id, next_epoch),
+                )
+                row = self._one(
+                    """
+                    UPDATE works
+                       SET owner_id = %s,
+                           epoch = %s,
+                           state = %s,
+                           lease_expires_at = %s
+                     WHERE id = %s
+                 RETURNING *
+                    """,
+                    (worker_id, next_epoch, WORK_RUNNING, until, work_id),
+                )
         except psycopg.Error as exc:
-            state = getattr(exc, "sqlstate", None) or ""
+            state = self._sqlstate(exc)
             if state == "40001":
                 raise
             if state == SQLSTATE_UNIQUE_VIOLATION:
@@ -400,14 +452,7 @@ class CrdbStore:
                 )
             raise
         if row is None:
-            current = self.get_work(work_id)
-            if current is not None and current.state not in (WORK_OPEN, WORK_RUNNING):
-                return ClaimResult(ok=False, work=current)
-            return ClaimResult(
-                ok=False,
-                sqlstate=SQLSTATE_UNIQUE_VIOLATION,
-                work=current,
-            )
+            return ClaimResult(ok=False, work=self.get_work(work_id))
         return self._load_claim(row, resurrected=resurrected)
 
     def heartbeat(
@@ -458,13 +503,9 @@ class CrdbStore:
         try:
             rows = self._all(sql, (work_id, STEP_DONE))
         except psycopg.Error:
-            rows = []
-        if not rows:
-            rows = self._all(
-                "SELECT *, NULL::TIMESTAMPTZ AS committed_at FROM steps "
-                "WHERE work_id = %s AND status = %s ORDER BY step_no",
-                (work_id, STEP_DONE),
-            )
+            self.last_as_of_source = "fallback"
+            return []
+        self.last_as_of_source = "as_of"
         steps = [_step(r) for r in rows]
         for step in steps:
             if step.committed_at is None:

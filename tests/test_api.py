@@ -2,21 +2,27 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from phoenix.api import create_app, reset_state
+from phoenix.api import create_app
 from phoenix.kernel import WorkerCycle
+from phoenix.memory_store import MemoryStore
 from phoenix.worker import DemoRuntime
 
 
+def _isolated_client(monkeypatch):
+    store = MemoryStore()
+    runtime = DemoRuntime(store=store, mode="memory")
+    monkeypatch.setattr("phoenix.api._runtime", runtime)
+    return TestClient(create_app()), runtime
+
+
 def test_demo_runtime_uses_kernel_cycle():
-    reset_state()
-    rt = DemoRuntime()
+    rt = DemoRuntime(store=MemoryStore(), mode="memory")
     assert isinstance(rt.cycle, WorkerCycle)
     assert type(rt.cycle).__module__ == "phoenix.kernel"
 
 
-def test_spawn_tick_kill_continue_and_23505():
-    reset_state()
-    client = TestClient(create_app())
+def test_spawn_tick_kill_continue_and_23505(monkeypatch):
+    client, _rt = _isolated_client(monkeypatch)
     assert client.get("/health").json()["ok"] is True
 
     spawned = client.post("/api/work", json={"kind": "refund", "payload": {}}).json()
@@ -60,9 +66,8 @@ def test_spawn_tick_kill_continue_and_23505():
     assert "create" not in str(expl.get("ccloud", {})).lower() or "not used" in str(expl.get("ccloud", {})).lower() or "list" in str(expl.get("ccloud", {})).lower()
 
 
-def test_static_ui_has_as_of_and_no_node_globals():
-    reset_state()
-    client = TestClient(create_app())
+def test_static_ui_has_as_of_and_no_node_globals(monkeypatch):
+    client, _rt = _isolated_client(monkeypatch)
     html = client.get("/").text
     js = client.get("/app.js").text
     css = client.get("/styles.css").text

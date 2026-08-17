@@ -132,6 +132,8 @@ class MemoryStore:
         self._outbox: dict[str, OutboxItem] = {}
         self._playbooks: list[_Playbook] = []
         self._episodes: list[_Episode] = []
+        self._live_owners: dict[str, str] = {}
+        self.last_as_of_source: str | None = None
         self._seed_playbooks()
 
     def _seed_playbooks(self) -> None:
@@ -211,6 +213,7 @@ class MemoryStore:
                 return
             work.owner_id = None
             work.lease_expires_at = now
+            self._live_owners.pop(work_id, None)
 
     def complete_step(
         self,
@@ -243,6 +246,7 @@ class MemoryStore:
             work.state = state
             if state in (WORK_DONE, WORK_FAILED):
                 work.owner_id = None
+                self._live_owners.pop(work_id, None)
 
     def add_episode(
         self,
@@ -358,12 +362,14 @@ class MemoryStore:
     def as_of_steps(self, work_id: str, ts) -> list[Step]:
         with self._lock:
             if ts is None:
+                self.last_as_of_source = "fallback"
                 return []
             out: list[Step] = []
             for step in self._steps.get(work_id, ()):
                 if step.committed_at is not None and step.committed_at <= ts:
                     out.append(_copy_step(step))
             out.sort(key=lambda s: s.step_no)
+            self.last_as_of_source = "as_of" if out else "fallback"
             return out
 
     def retrieve_playbooks(
@@ -482,21 +488,30 @@ class MemoryStore:
         if work.state not in (WORK_OPEN, WORK_RUNNING):
             return ClaimResult(ok=False, work=_copy_work(work))
         live = self._lease_live(work, now)
+        held = self._live_owners.get(work_id)
         if live and work.owner_id != worker_id:
+            return ClaimResult(ok=False, sqlstate=SQLSTATE_UNIQUE_VIOLATION)
+        if held is not None and held != worker_id and live:
             return ClaimResult(ok=False, sqlstate=SQLSTATE_UNIQUE_VIOLATION)
         if live and work.owner_id == worker_id:
             work.lease_expires_at = now + timedelta(seconds=lease_s)
+            self._live_owners[work_id] = worker_id
             return ClaimResult(ok=True, work=_copy_work(work), resurrected=False, as_of=[])
 
         prev_owner = work.owner_id
         resurrected = (
             prev_owner is not None or work.epoch > 0 or work.last_commit_ts is not None
         )
+        self._live_owners.pop(work_id, None)
+        if work_id in self._live_owners:
+            return ClaimResult(ok=False, sqlstate=SQLSTATE_UNIQUE_VIOLATION)
+        self._live_owners[work_id] = worker_id
         work.owner_id = worker_id
         work.epoch += 1
         work.state = WORK_RUNNING
         work.lease_expires_at = now + timedelta(seconds=lease_s)
         as_of: list[Step] = []
+        source = None
         if resurrected:
             ts = work.last_commit_ts
             if ts is not None:
@@ -504,9 +519,12 @@ class MemoryStore:
                     if step.committed_at is not None and step.committed_at <= ts:
                         as_of.append(_copy_step(step))
                 as_of.sort(key=lambda s: s.step_no)
+            source = "as_of" if as_of else "fallback"
+            self.last_as_of_source = source
         return ClaimResult(
             ok=True,
             work=_copy_work(work),
             resurrected=resurrected,
             as_of=as_of,
+            as_of_source=source,
         )
