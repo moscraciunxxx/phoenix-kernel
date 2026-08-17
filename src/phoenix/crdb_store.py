@@ -400,6 +400,7 @@ class CrdbStore:
              WHERE state IN (%s, %s)
                AND lease_expires_at IS NOT NULL
                AND lease_expires_at <= %s
+             ORDER BY lease_expires_at DESC
             """,
             (WORK_OPEN, WORK_RUNNING, now),
         )

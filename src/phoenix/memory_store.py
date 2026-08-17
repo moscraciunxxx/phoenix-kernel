@@ -342,14 +342,18 @@ class MemoryStore:
 
     def steal_expired(self, worker_id: str, now, lease_s: int = LEASE_S) -> list[ClaimResult]:
         with self._lock:
-            results: list[ClaimResult] = []
-            for work in list(self._works.values()):
-                if work.state not in (WORK_OPEN, WORK_RUNNING):
-                    continue
-                if not self._lease_expired(work, now):
-                    continue
-                results.append(self._claim_unlocked(work.id, worker_id, now, lease_s))
-            return results
+            expired = [
+                work
+                for work in self._works.values()
+                if work.state in (WORK_OPEN, WORK_RUNNING) and self._lease_expired(work, now)
+            ]
+            expired.sort(
+                key=lambda work: work.lease_expires_at or now,
+                reverse=True,
+            )
+            return [
+                self._claim_unlocked(work.id, worker_id, now, lease_s) for work in expired
+            ]
 
     def as_of_steps(self, work_id: str, ts) -> list[Step]:
         with self._lock:

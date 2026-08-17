@@ -186,9 +186,8 @@ None of that is in tonight’s binary. The kernel invariants above are what make
 
 ## Live demo
 
-HTTPS Function URL (AWS Lambda, us-east-2):
-
-https://jlop4vgbg7pbllr3mmsrd4raam0cofso.lambda-url.us-east-2.on.aws/
+- **Source (public MIT):** https://github.com/moscraciunxxx/phoenix-kernel
+- **HTTPS Function URL (AWS Lambda, us-east-2):** https://jlop4vgbg7pbllr3mmsrd4raam0cofso.lambda-url.us-east-2.on.aws/
 
 CockroachDB Cloud Basic cluster `senior-furseal` is the live store when `PHOENIX_DATABASE_URL` is set. Local `uvicorn` / `phoenix` uses `MemoryStore` with the same claim / epoch / AS OF invariants.
 
@@ -198,4 +197,6 @@ CockroachDB Cloud Basic cluster `senior-furseal` is the live store when `PHOENIX
 Domain demo: compensate a stuck checkout / refund.  
 License: MIT.
 
-See also: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/SUBMISSION.md](docs/SUBMISSION.md) · [docs/STORYBOARD.md](docs/STORYBOARD.md)
+Source: https://github.com/moscraciunxxx/phoenix-kernel  
+
+See also: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/SUBMISSION.md](docs/SUBMISSION.md) · [docs/STORYBOARD.md](docs/STORYBOARD.md) · [docs/REPRODUCE.md](docs/REPRODUCE.md)
