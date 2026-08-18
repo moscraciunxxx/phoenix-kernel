@@ -147,7 +147,7 @@ CockroachDB, Distributed Vector Indexing, Managed MCP, Agent Skills, ccloud, AWS
 | Public demo URL | `https://jlop4vgbg7pbllr3mmsrd4raam0cofso.lambda-url.us-east-2.on.aws/` (verified) |
 | Hot URL | same as demo; no password |
 | Demo login | none (public Function URL) |
-| YouTube URL | **TBD** — not uploaded |
+| YouTube URL | https://youtu.be/Y7eur8NxzlM (2:00; Studio upload; finish Unlisted/Public if still private) |
 | Public GitHub URL | https://github.com/moscraciunxxx/phoenix-kernel |
 
 Local fallback: `http://127.0.0.1:8787/` after [REPRODUCE.md](REPRODUCE.md). 
