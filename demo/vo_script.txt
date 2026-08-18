@@ -1,0 +1,12 @@
+Agents die. The work should not. Memory is the kernel. CockroachDB holds the work.
+We store durable work — not a chat session.
+On claim we retrieve playbooks and episodes from two VECTOR INDEX paths.
+We act under a lease and epoch. Steps are idempotent.
+Kill the agent. The process is cattle. The work row remains.
+A successor steals, bumps the epoch, reconstructs steps with AS OF SYSTEM TIME, and continues. Resurrection is not a restart.
+Two claimers race. The loser gets SQLSTATE 23505. One live owner. The database enforces it.
+The Auditor runs Agent Skills against Managed MCP — EXPLAIN, schema, and live queries. Runtime, not Cursor.
+ccloud lists managed backups. We stamp the id. We do not invent backup create.
+Compute on Lambda. Artifacts on S3. Tick on the Function URL. Memory is the kernel.
+Full OS — changefeeds, multi-region, shadow replay — is the roadmap, not in this binary.
+Phoenix. Kill the agent. The work does not die.

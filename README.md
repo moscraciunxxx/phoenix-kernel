@@ -199,4 +199,6 @@ License: MIT.
 
 Source: https://github.com/moscraciunxxx/phoenix-kernel  
 
+Demo video: https://youtu.be/qOAEQ8EKkbc (1:07, public).
+
 See also: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/SUBMISSION.md](docs/SUBMISSION.md) · [docs/STORYBOARD.md](docs/STORYBOARD.md) · [docs/REPRODUCE.md](docs/REPRODUCE.md)

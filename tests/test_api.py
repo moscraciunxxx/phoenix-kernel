@@ -59,6 +59,8 @@ def test_spawn_tick_kill_continue_and_23505(monkeypatch):
     assert any(c.get("ok") for c in race.get("claims") or [])
     assert "23505" in states
     assert "40001" not in states
+    snap = client.get("/api/snapshot").json()
+    assert "23505" in [str(s) for s in (snap.get("last_race") or {}).get("sqlstates") or [] if s]
 
     expl = client.post("/api/explain").json()
     assert expl.get("ok") is True

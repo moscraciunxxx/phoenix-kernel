@@ -84,7 +84,7 @@ Phoenix: resurrection kernel for agent refunds. CRDB owns work, dual vector memo
 ### 4. Demo video URL (YouTube or Vimeo, public, < 3 min)
 
 ```
-[BLOCKED — no video uploaded. Do not invent a YouTube URL.]
+https://youtu.be/qOAEQ8EKkbc
 ```
 
 Title when it exists: `Phoenix — Kill the agent. The work does not die. | CockroachDB × AWS`  
@@ -135,7 +135,7 @@ Region: AWS Lambda us-east-2; CockroachDB Cloud Basic cluster senior-furseal (GC
 If cold start: wait ~15s and refresh; or POST /api/tick after open.
 MCP: live if configured; else EXPLAIN stub — kernel invariants still real in MemoryStore/CRDB.
 Local fallback: clone the public repo → python3 -m venv .venv && source .venv/bin/activate → pip install -e ".[dev]" → pytest → uvicorn / phoenix
-Video: [paste only after a real public YouTube/Vimeo URL exists]
+Video: https://youtu.be/qOAEQ8EKkbc
 ```
 
 ### 10. Teammates

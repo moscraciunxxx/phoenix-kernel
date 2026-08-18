@@ -273,6 +273,9 @@ async function refresh() {
   if (snap.last_retrieve) renderRetrieve(snap.last_retrieve);
   if (snap.last_as_of) renderAsOf(snap.last_as_of);
   if (snap.last_explain) renderExplain(snap.last_explain);
+  const race = snap.last_race || {};
+  const states = race.sqlstates || [];
+  if (states.includes("23505") && !seenPhases.has("explain")) show23505(race);
 }
 
 async function spawn() {
