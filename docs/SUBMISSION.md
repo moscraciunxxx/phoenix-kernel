@@ -135,7 +135,7 @@ CockroachDB, Distributed Vector Indexing, Managed MCP, Agent Skills, ccloud, AWS
 - [x] Public GitHub repo (MIT) — https://github.com/moscraciunxxx/phoenix-kernel  
 - [x] Demo URL in required field — Lambda Function URL (verified 200, `/health` `store=crdb`)  
 - [x] Hot URL in Additional Info — same Function URL; no login  
-- [x] YouTube 2:00 https://youtu.be/Y7eur8NxzlM (Studio upload complete; visibility may still be private until wizard is finished)  
+- [x] YouTube 2:00 https://youtu.be/Y7eur8NxzlM (Studio upload complete; Studio library: Public / Published 2:01)  
 - [x] Criterion writeups aligned with official names  
 - [x] No claim of `ccloud backup create` or multi-region ship  
 - [x] Local reproduce path: `phoenix/docs/REPRODUCE.md`  
