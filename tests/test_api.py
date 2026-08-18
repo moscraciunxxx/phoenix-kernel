@@ -1,3 +1,4 @@
+from datetime import timedelta
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -5,6 +6,7 @@ from fastapi.testclient import TestClient
 from phoenix.api import create_app
 from phoenix.kernel import WorkerCycle
 from phoenix.memory_store import MemoryStore
+from phoenix.models import utcnow
 from phoenix.worker import DemoRuntime
 
 
@@ -64,6 +66,45 @@ def test_spawn_tick_kill_continue_and_23505(monkeypatch):
     assert "backup create" not in blob or "does not exist" in blob
     assert expl.get("ccloud") is not None
     assert "create" not in str(expl.get("ccloud", {})).lower() or "not used" in str(expl.get("ccloud", {})).lower() or "list" in str(expl.get("ccloud", {})).lower()
+
+
+def test_api_spawn_tick_kill_tick_with_leftover_cluster_rows(monkeypatch):
+    client, rt = _isolated_client(monkeypatch)
+    now = utcnow()
+    leftover_expired = rt.store.create_work("refund", {"checkout_id": "chk_cluster_expired"})
+    rt.store.claim(leftover_expired.id, "senior-furseal-old", now - timedelta(seconds=60))
+    leftover_unowned = rt.store.create_work("refund", {"checkout_id": "chk_cluster_unowned"})
+    leftover_killed = rt.store.create_work("refund", {"checkout_id": "chk_cluster_killed"})
+    rt.store.claim(leftover_killed.id, "old-owner", now - timedelta(seconds=50))
+    rt.store.complete_step(leftover_killed.id, 0, {"ok": True}, now - timedelta(seconds=40))
+    rt.store.kill(leftover_killed.id, now - timedelta(seconds=30))
+
+    spawned = client.post("/api/work", json={"kind": "refund", "payload": {}}).json()
+    work_id = spawned["work"]["id"]
+    assert work_id not in {leftover_expired.id, leftover_unowned.id, leftover_killed.id}
+
+    t1 = client.post("/api/tick").json()
+    claimed1 = t1.get("claimed") or {}
+    step1 = t1.get("step") or {}
+    assert claimed1.get("id") == work_id
+    assert step1.get("step_no") == 0
+    assert step1.get("kind") == "validate"
+    assert t1.get("resurrected") is False
+
+    killed = client.post(f"/api/kill/{work_id}").json()
+    assert killed["killed"] is True
+
+    t2 = client.post("/api/tick").json()
+    claimed2 = t2.get("claimed") or {}
+    step2 = t2.get("step") or {}
+    assert claimed2.get("id") == work_id
+    assert step2.get("step_no") == 1
+    assert step2.get("kind") == "refund"
+    assert t2.get("resurrected") is True
+
+    leftover = rt.store.get_work(leftover_expired.id)
+    assert leftover is not None
+    assert leftover.owner_id == "senior-furseal-old"
 
 
 def test_static_ui_has_as_of_and_no_node_globals(monkeypatch):

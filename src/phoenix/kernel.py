@@ -43,6 +43,7 @@ class WorkerCycle:
         self.store = store
         self.outbox = Outbox(store)
         self.last: TickResult | None = None
+        self.focus_work_id: str | None = None
 
     def create_work(
         self,
@@ -50,7 +51,9 @@ class WorkerCycle:
         payload: dict[str, Any],
         tenant_id: str = TENANT_DEMO,
     ) -> Work:
-        return self.store.create_work(kind, payload, tenant_id=tenant_id)
+        work = self.store.create_work(kind, payload, tenant_id=tenant_id)
+        self.focus_work_id = work.id
+        return work
 
     def tick(self, worker_id: str, now: datetime | None = None) -> TickResult:
         now = now or utcnow()
@@ -132,6 +135,7 @@ class WorkerCycle:
 
     def kill(self, work_id: str, now: datetime | None = None) -> None:
         self.store.kill(work_id, now or utcnow())
+        self.focus_work_id = work_id
 
     def double_claim(
         self,
@@ -146,14 +150,34 @@ class WorkerCycle:
         return a, b
 
     def _acquire(self, worker_id: str, now: datetime) -> ClaimResult | None:
-        # Prefer brand-new open work so SPAWN → TICK is not stolen by a dirty
-        # cluster of expired leases. Steal only when nothing is unowned.
+        # Spawned / killed work wins over leftover senior-furseal rows.
+        # Newest unowned next. Steal at most one expired lease last.
+        focused = self._claim_focus(worker_id, now)
+        if focused is not None:
+            return focused
         open_work = self._next_claimable()
         if open_work is not None:
             return self.store.claim(open_work.id, worker_id, now, LEASE_S)
-        stolen = [r for r in self.store.steal_expired(worker_id, now, LEASE_S) if r.ok]
+        stolen = [
+            r
+            for r in self.store.steal_expired(
+                worker_id, now, LEASE_S, preferred_work_id=self.focus_work_id
+            )
+            if r.ok
+        ]
         if stolen:
             return stolen[0]
+        return None
+
+    def _claim_focus(self, worker_id: str, now: datetime) -> ClaimResult | None:
+        if not self.focus_work_id:
+            return None
+        work = self.store.get_work(self.focus_work_id)
+        if work is None or work.state not in ("open", "running"):
+            return None
+        expired = work.lease_expires_at is not None and work.lease_expires_at <= now
+        if work.owner_id is None or expired:
+            return self.store.claim(work.id, worker_id, now, LEASE_S)
         return None
 
     def _next_claimable(self) -> Work | None:

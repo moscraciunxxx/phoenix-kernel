@@ -105,6 +105,59 @@ def test_episode_retrieve_equality_prefix(store) -> None:
     assert store.retrieve_episodes(TENANT_DEMO, "death", "died mid-notify") == []
 
 
+def test_steal_expired_takes_at_most_one_and_prefers_focus(store) -> None:
+    now = utcnow()
+    old_a = store.create_work("refund", {"checkout_id": "chk_leftover_a"})
+    old_b = store.create_work("refund", {"checkout_id": "chk_leftover_b"})
+    store.claim(old_a.id, "senior-furseal-a", now - timedelta(seconds=60))
+    store.claim(old_b.id, "senior-furseal-b", now - timedelta(seconds=45))
+    stolen = store.steal_expired("worker_b", now, preferred_work_id=old_b.id)
+    assert len(stolen) == 1
+    assert stolen[0].ok is True
+    assert stolen[0].work is not None
+    assert stolen[0].work.id == old_b.id
+    leftover = store.get_work(old_a.id)
+    assert leftover is not None
+    assert leftover.owner_id == "senior-furseal-a"
+
+
+def test_spawn_tick_kill_tick_ignores_leftover_expired_and_unowned(kernel, store) -> None:
+    now = utcnow()
+    leftover_expired = store.create_work("refund", {"checkout_id": "chk_leftover_expired"})
+    store.claim(leftover_expired.id, "senior-furseal-old", now - timedelta(seconds=60))
+    leftover_unowned = store.create_work("refund", {"checkout_id": "chk_leftover_unowned"})
+    leftover_killed = store.create_work("refund", {"checkout_id": "chk_leftover_killed"})
+    store.claim(leftover_killed.id, "old-owner", now - timedelta(seconds=50))
+    store.complete_step(leftover_killed.id, 0, {"ok": True}, now - timedelta(seconds=40))
+    store.kill(leftover_killed.id, now - timedelta(seconds=30))
+
+    work = kernel.create_work("refund", {"checkout_id": "chk_focus_live"})
+    first = kernel.tick("worker_a", now)
+    assert first.work is not None
+    assert first.work.id == work.id
+    assert first.step is not None
+    assert first.step.step_no == 0
+    assert first.step.kind == "validate"
+    assert first.resurrected is False
+
+    kernel.kill(work.id, now)
+    second = kernel.tick("worker_b", now)
+    assert second.work is not None
+    assert second.work.id == work.id
+    assert second.step is not None
+    assert second.step.step_no == 1
+    assert second.step.kind == "refund"
+    assert second.resurrected is True
+
+    still_expired = store.get_work(leftover_expired.id)
+    still_unowned = store.get_work(leftover_unowned.id)
+    still_killed = store.get_work(leftover_killed.id)
+    assert still_expired is not None and still_expired.owner_id == "senior-furseal-old"
+    assert still_unowned is not None and still_unowned.owner_id is None
+    assert still_killed is not None and still_killed.owner_id is None
+    assert leftover_unowned.id != work.id
+
+
 def test_embed_deterministic() -> None:
     a = embed("stuck checkout refund")
     b = embed("stuck checkout refund")

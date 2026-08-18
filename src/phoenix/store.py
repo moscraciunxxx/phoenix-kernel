@@ -27,7 +27,13 @@ class Store(Protocol):
 
     def heartbeat(self, work_id: str, worker_id: str, epoch: int, now, lease_s: int = 15) -> bool: ...
 
-    def steal_expired(self, worker_id: str, now, lease_s: int = 15) -> list[ClaimResult]: ...
+    def steal_expired(
+        self,
+        worker_id: str,
+        now,
+        lease_s: int = 15,
+        preferred_work_id: str | None = None,
+    ) -> list[ClaimResult]: ...
 
     def as_of_steps(self, work_id: str, ts) -> list[Step]: ...
 

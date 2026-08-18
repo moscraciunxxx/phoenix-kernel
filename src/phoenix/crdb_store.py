@@ -469,7 +469,13 @@ class CrdbStore:
         )
         return n == 1
 
-    def steal_expired(self, worker_id: str, now, lease_s: int = LEASE_S) -> list[ClaimResult]:
+    def steal_expired(
+        self,
+        worker_id: str,
+        now,
+        lease_s: int = LEASE_S,
+        preferred_work_id: str | None = None,
+    ) -> list[ClaimResult]:
         now = now or utcnow()
         rows = self._all(
             """
@@ -477,16 +483,19 @@ class CrdbStore:
              WHERE state IN (%s, %s)
                AND lease_expires_at IS NOT NULL
                AND lease_expires_at <= %s
-             ORDER BY lease_expires_at DESC
+             ORDER BY created_at DESC
             """,
             (WORK_OPEN, WORK_RUNNING, now),
         )
-        out: list[ClaimResult] = []
-        for row in rows:
-            result = self.claim(str(row["id"]), worker_id, now, lease_s)
-            if result.ok:
-                out.append(result)
-        return out
+        ids = [str(row["id"]) for row in rows]
+        if preferred_work_id and preferred_work_id in ids:
+            target = preferred_work_id
+        elif ids:
+            target = ids[0]
+        else:
+            return []
+        result = self.claim(target, worker_id, now, lease_s)
+        return [result] if result.ok else []
 
     def as_of_steps(self, work_id: str, ts) -> list[Step]:
         if ts is None:

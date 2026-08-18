@@ -105,7 +105,7 @@ Login: none (public Function URL)
 Region: AWS Lambda us-east-2; CockroachDB Cloud Basic cluster senior-furseal (GCP us-west2)
 If cold start: wait ~15s and refresh; or POST /api/tick after open.
 MCP: live if configured; else EXPLAIN stub — kernel invariants still real in MemoryStore/CRDB.
-Video: https://youtu.be/Y7eur8NxzlM (2:00; VoiceBank clone + live UI; set Unlisted/Public in Studio if still private)
+Video: https://youtu.be/Jz4OMa0gg5c (2:00; Unlisted; VoiceBank clone + live UI; oEmbed playable)
 GitHub: https://github.com/moscraciunxxx/phoenix-kernel
 ```
 
@@ -135,7 +135,7 @@ CockroachDB, Distributed Vector Indexing, Managed MCP, Agent Skills, ccloud, AWS
 - [x] Public GitHub repo (MIT) — https://github.com/moscraciunxxx/phoenix-kernel  
 - [x] Demo URL in required field — Lambda Function URL (verified 200, `/health` `store=crdb`)  
 - [x] Hot URL in Additional Info — same Function URL; no login  
-- [x] YouTube 2:00 https://youtu.be/Y7eur8NxzlM (Studio upload complete; Studio library: Public / Published 2:01)  
+- [x] YouTube 2:00 https://youtu.be/Jz4OMa0gg5c (Unlisted; oEmbed 200 / playable; Y7eur8NxzlM remains unplayable)  
 - [x] Criterion writeups aligned with official names  
 - [x] No claim of `ccloud backup create` or multi-region ship  
 - [x] Local reproduce path: `phoenix/docs/REPRODUCE.md`  
@@ -147,7 +147,7 @@ CockroachDB, Distributed Vector Indexing, Managed MCP, Agent Skills, ccloud, AWS
 | Public demo URL | `https://jlop4vgbg7pbllr3mmsrd4raam0cofso.lambda-url.us-east-2.on.aws/` (verified) |
 | Hot URL | same as demo; no password |
 | Demo login | none (public Function URL) |
-| YouTube URL | https://youtu.be/Y7eur8NxzlM (2:00; Studio upload; finish Unlisted/Public if still private) |
+| YouTube URL | https://youtu.be/Jz4OMa0gg5c (2:00; Unlisted; oEmbed playable) |
 | Public GitHub URL | https://github.com/moscraciunxxx/phoenix-kernel |
 
 Local fallback: `http://127.0.0.1:8787/` after [REPRODUCE.md](REPRODUCE.md). 
